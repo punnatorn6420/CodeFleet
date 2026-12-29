@@ -1,6 +1,7 @@
 // What is known about the agents: installed, signed in, how much of the plan is used. Unknown stays unknown.
 import { type AgentView, type Availability, PROVIDERS, type Provider, type QuotaWindow } from '@adm/shared';
 import type { Keeper } from '../db.ts';
+import { Problem } from '../problem.ts';
 import { redact } from '../redact.ts';
 import type { AgentAdapter, AgentProbe } from './types.ts';
 
@@ -75,6 +76,20 @@ export function createAgents(keep: Keeper, adapters: Record<Provider, AgentAdapt
       const off = keep.get<string[]>('models:off', []).filter((entry) => entry !== name);
       keep.set('models:off', enabled ? off : [...off, name]);
       changed();
+    },
+    /** Refuses an agent, a model or an effort that cannot be used. */
+    choose({ provider, model, effort }: { provider: Provider; model: string; effort: string | null }) {
+      const agent = view(provider);
+      if (agent.paused) throw new Problem(409, 'Agent นี้ถูกพักไว้ เปิดใช้งานก่อนที่หน้า Agents');
+      const entry = agent.models.find((known) => known.model === model && known.enabled);
+      if (!entry) throw new Problem(400, 'ไม่มีโมเดลนี้ หรือปิดไว้');
+      if (effort && !entry.efforts.includes(effort)) throw new Problem(400, 'โมเดลนี้ไม่รองรับระดับ effort ที่เลือก');
+    },
+    /** Where the program is right now: an update moves it. */
+    async program(provider: Provider) {
+      const exe = await adapters[provider].find();
+      if (!exe) throw new Problem(409, 'ไม่พบโปรแกรมของ agent นี้ในเครื่อง', 'NOT_INSTALLED');
+      return exe;
     },
     /** Whether a waiting run may start now. */
     accepts: (provider: Provider) => !read(provider).paused && !isLimited(read(provider)),

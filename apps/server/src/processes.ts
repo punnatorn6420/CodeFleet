@@ -15,6 +15,10 @@ const PASSED = new Set(
 export const agentEnv = (from: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv =>
   Object.fromEntries(Object.entries(from).filter(([name]) => PASSED.has(name.toUpperCase())));
 
+/** What the tests of a project may see: any tool of this computer, but no secret, and nothing that belongs to this app or to what started it. */
+const toolEnv = (from: NodeJS.ProcessEnv = process.env) =>
+  Object.fromEntries(Object.entries(from).filter(([name]) => !/key|token|secret|passw|credential|auth|cookie|^(adm|npm|pnpm_script)_|^(init_cwd|node_env|node_test_context)$/i.test(name)));
+
 /** Ends a process and all its children. `child.kill()` leaves the children running on Windows. */
 export async function killTree(pid: number) {
   try {
@@ -42,7 +46,19 @@ export interface Command {
   exe: string;
   args: string[];
   stdin: string;
+  env?: NodeJS.ProcessEnv;
+  /** Hand over the arguments as they are, without quoting them again. */
+  verbatim?: boolean;
+  /** Read what goes to stderr like the rest of the output. */
+  withErrors?: boolean;
 }
+/** A line from the settings of a project, written by the user. The only thing that is ever given to a shell. */
+export const shellLine = (line: string): Command => ({
+  ...(windows ? { exe: process.env.ComSpec ?? 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], verbatim: true } : { exe: '/bin/sh', args: ['-c', line] }),
+  stdin: '',
+  env: { ...toolEnv(), CI: 'true', NO_COLOR: '1' },
+  withErrors: true,
+});
 export interface Ended {
   code: number | null;
   stderr: string;
@@ -53,11 +69,11 @@ const MAX_LINE = 5_000_000;
 
 /** Runs a command and hands over its output line by line. */
 export function runLines(command: Command, cwd: string, onLine: (line: string) => void): { child: ChildProcess; ended: Promise<Ended> } {
-  const child = spawn(command.exe, command.args, { cwd, env: agentEnv(), windowsHide: true, detached: !windows, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(command.exe, command.args, { cwd, env: { ...agentEnv(), ...command.env }, windowsHide: true, windowsVerbatimArguments: command.verbatim ?? false, detached: !windows, stdio: ['pipe', 'pipe', 'pipe'] });
   const ended = new Promise<Ended>((done) => {
     let stderr = '';
     child.stderr.on('data', (chunk) => (stderr = (stderr + chunk).slice(-8000)));
-    createInterface({ input: child.stdout }).on('line', (line) => line.length <= MAX_LINE && onLine(line));
+    for (const input of command.withErrors ? [child.stdout, child.stderr] : [child.stdout]) createInterface({ input }).on('line', (line) => line.length <= MAX_LINE && onLine(line));
     child.on('error', (error) => done({ code: null, stderr, startError: error.message }));
     child.on('close', (code) => done({ code, stderr }));
     // A forgotten grandchild may keep the pipes open after the agent itself is gone.

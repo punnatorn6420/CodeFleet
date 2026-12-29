@@ -46,10 +46,10 @@ test('A waiting run can be cancelled', async () => {
 });
 test('Unknown model, effort or a paused agent is refused', () => {
   const input = { projectId: w.project.id, provider: 'claude' as const, model: 'fake', effort: null, prompt: 'x' };
-  assert.throws(() => w.runs.create({ ...input, model: 'other' }));
-  assert.throws(() => w.runs.create({ ...input, effort: 'max' }));
+  assert.throws(() => w.runs.ask({ ...input, model: 'other' }));
+  assert.throws(() => w.runs.ask({ ...input, effort: 'max' }));
   w.agents.setPaused('claude', true);
-  assert.throws(() => w.runs.create(input));
+  assert.throws(() => w.runs.ask(input));
   w.agents.setPaused('claude', false);
 });
 test('Time runs out', async () => {
@@ -77,7 +77,7 @@ test('After a crash the agent left behind is ended and the run says so', { skip:
   assert.equal(await lost.runs.recover(), 1);
   await lost.until(() => !alive(pid));
   // A number that belongs to another program by now is left alone.
-  lost.db.prepare("UPDATE runs SET status = 'RUNNING', pid = ?, startedAt = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(process.pid, id);
+  lost.db.prepare("UPDATE runs SET status = 'RUNNING', pid = ?, pidAt = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(process.pid, id);
   await lost.runs.recover();
   assert.equal(lost.runs.get(id).status, 'INTERRUPTED');
   await lost.close();

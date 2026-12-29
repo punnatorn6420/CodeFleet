@@ -1,26 +1,28 @@
 import { PROVIDER_LABEL } from '@adm/shared';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { useAgents } from './api.ts';
+import { useAgents, useWaiting } from './api.ts';
 import { Agents } from './pages/agents.tsx';
 import { Project } from './pages/project.tsx';
 import { Projects } from './pages/projects.tsx';
 import { Run } from './pages/run.tsx';
 import { Runs } from './pages/runs.tsx';
 import { Settings } from './pages/settings.tsx';
+import { Task } from './pages/task.tsx';
 import { go, Link, usePath } from './router.tsx';
 import './styles.css';
 import { AVAILABILITY, Mark, Quota } from './ui.tsx';
 
 const NAV = [
-  { to: '/', label: 'โปรเจกต์', short: 'ป', under: '/projects' },
+  { to: '/', label: 'โปรเจกต์', short: 'ป', under: '/projects', also: '/tasks' },
   { to: '/runs', label: 'การรัน', short: 'ร', under: '/runs' },
   { to: '/agents', label: 'Agents', short: 'A', under: '/agents' },
   { to: '/settings', label: 'ตั้งค่า', short: 'ต', under: '/settings' },
 ];
 function Page({ path }: { path: string }) {
-  const [, area, id] = path.split('/');
-  if (area === 'projects' && id) return <Project key={id} id={id} />;
+  const [, area, id, tab] = path.split('/');
+  if (area === 'projects' && id) return <Project key={id} id={id} tab={tab} />;
+  if (area === 'tasks' && id) return <Task key={id} id={id} />;
   if (area === 'runs') return id ? <Run key={id} id={id} /> : <Runs />;
   if (area === 'agents') return <Agents />;
   if (area === 'settings') return <Settings />;
@@ -35,6 +37,8 @@ function flipTheme() {
 function App() {
   const path = usePath();
   const { agents, error } = useAgents();
+  const waiting = useWaiting().length;
+  useEffect(() => void (document.title = `${waiting ? `(${waiting}) ` : ''}AI Development Manager`), [waiting]);
   const [small, setSmall] = useState(() => localStorage.getItem('sidebar') === 'small');
   useEffect(() => localStorage.setItem('sidebar', small ? 'small' : 'wide'), [small]);
   useEffect(() => {
@@ -53,9 +57,9 @@ function App() {
       <aside className="flex flex-col gap-5 border-line bg-panel p-3 max-md:border-b md:sticky md:top-0 md:h-screen md:border-r">
         <div className="flex items-center gap-2.5 px-1.5"><img src="/icon.svg" alt="" className="size-7" /><span className={`leading-5 font-semibold ${small ? 'md:hidden' : ''}`}>AI Development Manager</span></div>
         <nav className="flex gap-1 md:grid" aria-label="เมนูหลัก">
-          {NAV.map(({ to, label, short, under }, index) => {
-            const here = path === to || path.startsWith(under);
-            return <Link key={to} to={to} title={`${label} (Alt+${index + 1})`} aria-current={here ? 'page' : undefined} className={`rounded-md px-3 py-1.5 ${here ? 'bg-sunk font-medium' : 'text-soft hover:text-ink'}`}><span className={small ? 'md:hidden' : ''}>{label}</span>{small && <span aria-hidden className="hidden text-center md:block">{short}</span>}</Link>;
+          {NAV.map(({ to, label, short, under, also }, index) => {
+            const here = path === to || path.startsWith(under) || Boolean(also && path.startsWith(also));
+            return <Link key={to} to={to} title={`${label} (Alt+${index + 1})`} aria-current={here ? 'page' : undefined} className={`rounded-md px-3 py-1.5 ${here ? 'bg-sunk font-medium' : 'text-soft hover:text-ink'}`}><span className={`flex items-center justify-between gap-2 ${small ? 'md:hidden' : ''}`}>{label}{also && waiting > 0 && <span className="text-[13px] font-medium text-warn tabular-nums" title="งานที่รอคุณ">{waiting}</span>}</span>{small && <span aria-hidden className={`hidden text-center md:block ${also && waiting ? 'text-warn' : ''}`}>{short}</span>}</Link>;
           })}
         </nav>
         <div className="mt-auto grid gap-4 max-md:hidden">
@@ -71,7 +75,7 @@ function App() {
           </div>
         </div>
       </aside>
-      <main className="min-w-0 px-4 py-6 md:px-8"><div className="mx-auto max-w-6xl"><Page path={path} /></div></main>
+      <main className="min-w-0 px-4 py-6 md:px-8"><div className={`mx-auto ${path.startsWith('/tasks') ? 'max-w-[112rem]' : path.startsWith('/projects/') ? 'max-w-7xl' : 'max-w-6xl'}`}><Page path={path} /></div></main>
     </div>
   );
 }

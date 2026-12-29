@@ -1,75 +1,56 @@
-// The built web app in Edge, with TEST AGENTS in place of the real ones. Run `pnpm build` first.
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
-import { type AddressInfo, createServer } from 'node:net';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { type Browser, chromium, type Page } from 'playwright-core';
-import { createApp } from '../../server/src/http.ts';
-import { world } from '../../server/test/setup.ts';
+import type { Page } from 'playwright-core';
+import { openApp } from './setup.ts';
 
-const shots = fileURLToPath(new URL('../../../.probe/shots/', import.meta.url));
-const freePort = () => new Promise<number>((done) => {
-  const probe = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = probe.address() as AddressInfo;
-    probe.close(() => done(port));
-  });
-});
-let w: Awaited<ReturnType<typeof world>>;
-let app: Awaited<ReturnType<typeof createApp>>;
-let browser: Browser;
-let page: Page;
-let base = '';
-const errors: string[] = [];
+let a: Awaited<ReturnType<typeof openApp>>;
 before(async () => {
-  mkdirSync(shots, { recursive: true });
-  w = await world();
-  w.agents.setQuota('codex', [{ name: 'five_hour', minutes: 300, usedPercent: 74, resetsAt: new Date(Date.now() + 5_000_000).toISOString() }], false);
-  const port = await freePort();
-  base = `http://127.0.0.1:${port}`;
-  app = await createApp(w, { key: 'test-key', hosts: [`127.0.0.1:${port}`], origins: [base], webRoot: fileURLToPath(new URL('../dist', import.meta.url)) });
-  await app.listen({ port, host: '127.0.0.1' });
-  browser = await chromium.launch({ channel: 'msedge' });
-  page = await browser.newPage({ viewport: { width: 1360, height: 860 }, colorScheme: 'light' });
-  page.setDefaultTimeout(8000);
-  page.on('pageerror', (error) => errors.push(error.message));
-  page.on('dialog', (dialog) => void dialog.accept());
+  a = await openApp({ maxConcurrent: 2, timeoutMinutes: 1 });
+  a.w.agents.setQuota('codex', [{ name: 'five_hour', minutes: 300, usedPercent: 74, resetsAt: new Date(Date.now() + 5_000_000).toISOString() }], false);
 });
-after(async () => {
-  await browser?.close();
-  await app.close();
-  await w.close();
-});
-const shot = (name: string) => page.screenshot({ path: `${shots}${name}.png`, fullPage: true });
+after(() => a.close());
+const button = (name: string) => a.page.getByRole('button', { name, exact: true });
+const state = (page: Page, name: string) => page.getByRole('main').locator('header').getByText(name, { exact: true }).waitFor();
+const visit = (id: string) => a.page.goto(`${a.base}/tasks/${id}`);
 
 test('Without the link nothing is shown', async () => {
-  await page.goto(base);
-  await page.getByText('ยังไม่ได้รับอนุญาต').waitFor();
+  await a.page.goto(a.base);
+  await a.page.getByText('ยังไม่ได้รับอนุญาต').waitFor();
 });
-test('A run from the prompt to the answer', async () => {
-  await page.goto(`${base}/auth?key=test-key`);
+test('A question from the prompt to the answer', async () => {
+  const { page, shot } = a;
+  await page.goto(`${a.base}/auth?key=test-key`);
   assert.ok(!page.url().includes('key'));
+  await page.getByRole('main').getByRole('link').first().waitFor();
   await shot('projects');
   await page.getByRole('main').getByRole('link').first().click();
-  await page.getByLabel('ให้ agent ทำอะไร').fill('do it');
-  await shot('project');
+  await page.getByRole('link', { name: 'ถาม', exact: true }).click();
+  await page.getByLabel('ถามเกี่ยวกับโปรเจกต์นี้').fill('do it with links');
+  await shot('ask');
   await page.keyboard.press('Control+Enter');
   await page.getByRole('heading', { name: 'คำตอบ' }).waitFor();
   await page.getByText('จบแล้ว').waitFor();
   await page.getByText('README.md').click();
   await page.getByText('DB_PASSWORD=[secret]').waitFor();
+  // Files with their line, sites by their name, and no way to run anything.
+  await page.getByText('src/[id]/tax.js:4', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('link', { name: 'the manual' }).getAttribute('href'), 'https://example.com/a_(b)');
+  await page.getByText('(example.com)').waitFor();
+  assert.equal(await page.locator('a[href^="javascript"]').count(), 0);
   await shot('run');
 });
-test('Cancel, and use the prompt again', async () => {
-  await page.goto(`${base}/projects/${w.project.id}`);
-  await page.getByLabel('ให้ agent ทำอะไร').fill('hang');
-  await page.getByRole('button', { name: 'เริ่มรัน' }).click();
+test('Cancel, and ask the same again', async () => {
+  const { page } = a;
+  await page.goto(`${a.base}/projects/${a.w.project.id}/ask`);
+  await page.getByLabel('ถามเกี่ยวกับโปรเจกต์นี้').fill('hang');
+  await page.getByRole('button', { name: 'ถาม', exact: true }).click();
   await page.getByText(/^child \d+/).waitFor();
   await page.getByRole('button', { name: 'ยกเลิก' }).click();
-  await page.getByRole('button', { name: 'ใช้ prompt นี้อีกครั้ง' }).click();
-  assert.equal(await page.getByLabel('ให้ agent ทำอะไร').inputValue(), 'hang');
+  await page.getByRole('button', { name: 'ถามแบบนี้อีกครั้ง' }).click();
+  assert.equal(await page.getByLabel('ถามเกี่ยวกับโปรเจกต์นี้').inputValue(), 'hang');
 });
 test('Agents can be paused, settings are kept, a wrong folder is explained', async () => {
+  const { page, shot } = a;
   await page.keyboard.press('Alt+3');
   await page.getByRole('button', { name: 'พักไว้' }).first().click();
   await page.getByRole('main').getByText('พักไว้').first().waitFor();
@@ -86,14 +67,70 @@ test('Agents can be paused, settings are kept, a wrong folder is explained', asy
   await page.getByRole('button', { name: 'เพิ่มโปรเจกต์' }).click();
   await page.getByText('ไม่พบโฟลเดอร์นี้').waitFor();
 });
-test('Dark, small sidebar and a phone', async () => {
-  await page.getByRole('button', { name: 'สลับธีม' }).click();
-  await page.goto(`${base}/projects/${w.project.id}`);
-  await page.getByText('ประวัติการรัน').waitFor();
-  await page.keyboard.press('Control+b');
-  await shot('project-dark');
-  await page.setViewportSize({ width: 390, height: 800 });
-  await shot('project-phone');
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the page scrolls sideways');
+test('Settings of a project are suggested, and used only when they are saved', async () => {
+  const { page, shot, w } = a;
+  w.repo.commit({ 'package.json': '{"scripts":{"typecheck":"tsc","test":"node --test"}}', 'pnpm-lock.yaml': '' });
+  await page.goto(`${a.base}/projects/${w.project.id}/settings`);
+  await page.getByRole('button', { name: /pnpm typecheck && pnpm test/ }).click();
+  await shot('project-settings');
+  assert.equal(w.projects.get(w.project.id).checkCommand, '');
+  await page.getByRole('button', { name: 'บันทึก' }).click();
+  await page.getByText('บันทึกแล้ว').waitFor();
+  assert.equal(w.projects.get(w.project.id).checkCommand, 'pnpm typecheck && pnpm test');
 });
-test('No error in the page', () => assert.deepEqual(errors, []));
+test('Small sidebar and a phone', async () => {
+  const { page, shot, fits } = a;
+  await page.goto(`${a.base}/projects/${a.w.project.id}/ask`);
+  await page.getByText('คำถามที่ผ่านมา').waitFor();
+  await page.keyboard.press('Control+b');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await shot('ask-phone');
+  assert.ok(await fits(), 'the page scrolls sideways');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.keyboard.press('Control+b');
+});
+test('Working, waiting, giving up', async () => {
+  const { page, shot, w } = a;
+  const id = w.task('Change three files, then wait.\n\n@write long.txt x\n@hang', { title: 'Takes its time' });
+  await visit(id);
+  await button('เริ่มงาน').click();
+  await page.getByText(/^child \d+/).waitFor();
+  await page.getByText('ไฟล์ที่แก้แล้ว 1 ไฟล์').waitFor();
+  await shot('task-running');
+  await w.done(w.task('@lazy', { title: 'Nothing to do' }));
+  w.task('@write a.txt x', { title: 'Later, when there is time', priority: 'LOW' });
+  w.task('@write b.txt x', { title: 'ลูกค้าส่งออกรายงานเป็น CSV ได้จากหน้าสรุปยอดขาย', priority: 'HIGH', provider: 'codex' });
+  await page.goto(`${a.base}/projects/${w.project.id}`);
+  await page.getByRole('region', { name: 'รอทำ' }).getByText('Later, when there is time').waitFor();
+  await shot('board');
+  await page.goto(a.base);
+  await page.getByRole('heading', { name: 'รอคุณ' }).waitFor();
+  await shot('home');
+  assert.match(await page.title(), /^\(\d\) /);
+  await visit(id);
+  await button('หยุด').click();
+  await page.getByText(/คุณหยุดงานไว้/).first().waitFor();
+  await button('ยกเลิกงานนี้').click();
+  await state(a.page, 'ยกเลิกแล้ว');
+  await button('เปิดงานอีกครั้ง').click();
+  await state(a.page, 'รอทำ');
+});
+test('Dark, unified and on a phone', async () => {
+  const { page, shot, fits, w } = a;
+  const id = w.task('@write README.md # Test\\n\\nMore words.\n@write rest.txt two', { title: 'Two files' });
+  await w.done(id);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: 'สลับธีม' }).click();
+  await visit(id);
+  await page.getByRole('region', { name: 'rest.txt' }).waitFor();
+  await button('รวม').click();
+  await shot('task-dark');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await shot('task-phone');
+  assert.ok(await fits(), 'the page of a task scrolls sideways');
+  await page.goto(`${a.base}/projects/${w.project.id}`);
+  await page.getByRole('region', { name: 'รอทำ' }).waitFor();
+  await shot('board-phone');
+  assert.ok(await fits(), 'the board scrolls sideways');
+});
+test('No error in the page', () => assert.deepEqual(a.errors, []));

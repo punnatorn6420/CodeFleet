@@ -9,14 +9,20 @@
 | 2026-12-29 | `node:sqlite`, Node test runner | Part of Node, nothing to compile. `node:sqlite` still prints an "experimental" warning. |
 | 2026-12-29 | TypeScript 5.9.3 | `typescript-eslint` 8.79 does not support version 7. |
 | 2026-12-29 | Use the CLIs inside the VS Code extensions | They are signed in already. The path changes with every update, so it is looked up for each run. |
-| 2026-12-29 | Runs only read until worktrees exist | An agent must never write into the owner's working copy. |
 | 2026-12-29 | One run at a time by default | Agents, builds and tests need a lot of memory together. |
+| 2026-12-29 | A folder per task, not per agent | Another agent goes on with the files as they are. |
+| 2026-12-29 | Approved work is collected on `agents/integration`, and the user merges it | The app changes no branch and no file of the user, and tasks still build on each other. |
+| 2026-12-29 | One commit per approved task | The branch reads like a list of tasks. |
+| 2026-12-29 | Agents edit; the app commits and runs the tests | Claude needs no shell at all, and a test result is a fact and not the word of an agent. |
+| 2026-12-29 | A check and an approval name a commit | Nothing can slip in between looking, testing and approving. |
+| 2026-12-29 | The app writes the handoff, not a model | It costs no tokens, and an agent that has reached its limit cannot write one. |
+| 2026-12-29 | Codex without the user's settings, connected apps, plugins, hooks and other agents | Rules can allow commands outside the sandbox. In a trusted repository a planted `.codex/config.toml` really started its program. Connected apps (mail, tickets, files) work outside the sandbox and are on by default. The prompt also gets a fifth shorter. |
+| 2026-12-29 | A feature of Codex is switched off with `--disable` | An unknown name ends the run instead of leaving a fence open. |
+| 2026-12-29 | Runs leave nothing in the chat history of the tools | The user sees their own chats there, and the app keeps its runs itself. Going on in the same session would need the history: the handoff does not. |
+| 2026-12-29 | Codex may search the index of its provider, Claude has no web tool | `cached` opens no pages. For Claude it can be added when it is missed. |
+| 2026-12-29 | Secret files are kept from Codex in folders of tasks only | The rule stays on the file and also holds for the Codex that the user runs. |
+| 2026-12-29 | Small views of our own for diffs and Markdown | Two short files instead of libraries, and text of agents never becomes HTML. |
 
-## For Phase 2
+## To know for later
 
-- One worktree per task, not per agent. A task starts from an integration branch that holds the approved work it depends on; the base commit is stored to notice stale work.
-- Agents edit files; the app runs tests and Git. Claude then needs no shell at all.
-- Give Codex the content of the expected files in the prompt: it then edits without the slow shell (15 s against about 21 s per command).
-- Git inside the Codex sandbox fails with "dubious ownership", because the sandbox uses another account.
-- For Codex writes, set `sandbox_workspace_write.exclude_tmpdir_env_var` and `exclude_slash_tmp`: the temporary folder is writable otherwise.
 - The use that Codex reports after `exec resume` looked cumulative for the whole thread in one test: confirm before adding it up.

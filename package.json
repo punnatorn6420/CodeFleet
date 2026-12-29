@@ -13,8 +13,9 @@
     "start": "node --disable-warning=ExperimentalWarning apps/server/src/main.ts",
     "typecheck": "pnpm -r --parallel typecheck",
     "lint": "eslint .",
-    "test": "pnpm --filter @adm/server test",
-    "test:ui": "node --disable-warning=ExperimentalWarning --test apps/web/test/ui.test.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-timeout=60000 \"apps/server/test/*.test.ts\" apps/web/test/diff.test.ts",
+    "test:fence": "node --disable-warning=ExperimentalWarning --test --test-timeout=60000 apps/server/test/fence.real.ts",
+    "test:ui": "node --disable-warning=ExperimentalWarning --test --test-timeout=60000 \"apps/web/test/ui*.test.ts\"",
     "check": "pnpm typecheck && pnpm lint && pnpm test"
   },
   "devDependencies": {

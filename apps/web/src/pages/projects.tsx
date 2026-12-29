@@ -1,15 +1,33 @@
 import type { ProjectView } from '@adm/shared';
 import { type FormEvent, useState } from 'react';
-import { api, messageOf, useApi } from '../api.ts';
+import { api, messageOf, useApi, useWaiting } from '../api.ts';
 import { go, Link } from '../router.tsx';
-import { Button, Label, Trouble } from '../ui.tsx';
+import { Button, Label, Mark, TaskState, Trouble, when } from '../ui.tsx';
 
 export function Projects() {
   const { data, error } = useApi<ProjectView[]>('/projects');
   const [open, setOpen] = useState(false);
   const adding = open || data?.length === 0;
+  const waiting = useWaiting();
+  const names = new Map(data?.map(({ id, name }) => [id, name]));
   return (
     <div className="grid gap-5">
+      {data && waiting.length > 0 && (
+        <section className="mb-2 grid gap-2">
+          <h1>รอคุณ</h1>
+          <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
+            {waiting.map((task) => (
+              <li key={task.id}>
+                <Link to={`/tasks/${task.id}`} className="grid grid-cols-[6rem_minmax(0,1fr)] items-baseline gap-x-4 px-4 py-2.5 hover:bg-sunk md:grid-cols-[6rem_minmax(0,1fr)_auto]">
+                  <TaskState status={task.status} />
+                  <span className="min-w-0"><span className="font-medium"><span className="font-normal text-soft">#{task.number}</span> {task.title}</span>{task.problem && <span className="line-clamp-1 text-[13px] text-soft">{task.problem}</span>}</span>
+                  <span className="col-start-2 flex items-center gap-2 text-[13px] text-soft md:col-start-3"><span className="max-w-48 truncate">{names.get(task.projectId)}</span><Mark provider={task.provider} />{task.model}<time dateTime={task.updatedAt} className="tabular-nums">{when(task.updatedAt)}</time></span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <header className="flex items-center justify-between gap-4">
         <h1>โปรเจกต์</h1>
         {!adding && data && <Button look="main" onClick={() => setOpen(true)}>เพิ่มโปรเจกต์</Button>}
@@ -54,7 +72,7 @@ function Add({ first, close }: { first: boolean; close: () => void }) {
     <form onSubmit={add} className="grid gap-4 rounded-lg border border-line bg-panel p-5">
       <div>
         <h2>{first ? 'เริ่มจากเพิ่ม repository แรก' : 'เพิ่มโปรเจกต์'}</h2>
-        <p className="text-soft">การเพิ่มคือการอนุญาตให้ agent อ่าน repository นี้ แอปจะไม่แก้ไฟล์ในโฟลเดอร์</p>
+        <p className="text-soft">การเพิ่มคือการอนุญาตให้ agent อ่าน repository นี้ และแก้สำเนาของมันในโฟลเดอร์แยกข้างๆ ไฟล์ในโฟลเดอร์ที่คุณเปิดทำอยู่จะไม่ถูกแตะ</p>
       </div>
       <Label text="โฟลเดอร์ของ Git repository"><input name="path" required autoFocus spellCheck={false} placeholder="D:\work\my-app" className="font-mono" /></Label>
       <div className="grid gap-4 md:grid-cols-2">

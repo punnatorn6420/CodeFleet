@@ -5,6 +5,8 @@ export interface AgentTask {
   model: string;
   effort: string | null;
   prompt: string;
+  /** Files of the folder that it must not open. */
+  secrets?: string[];
 }
 export interface AgentProbe {
   version: string | null;
@@ -23,6 +25,14 @@ export interface AgentAdapter {
   probe(exe: string): Promise<AgentProbe>;
   /** A run that may read the project and change nothing. */
   readCommand(exe: string, task: AgentTask): Command;
+  /** A run that may change files inside the folder it is started in, and nowhere else. */
+  workCommand(exe: string, task: AgentTask): Command;
+  /** Said to the agent before it works: what is special about this tool. */
+  hint: string | null;
+  /** Whether the files it will need should be in the prompt, because reading them is slow for it. */
+  wantsContents: boolean;
+  /** The file with rules of a project that this tool reads by itself. */
+  ownRules: string | null;
   /** Turns one line of output into events. Unknown lines give none. */
   parse(line: string): AgentEvent[];
 }

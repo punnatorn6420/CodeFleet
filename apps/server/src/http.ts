@@ -1,4 +1,4 @@
-import { agentInput, modelInput, newProjectInput, newRunInput, PROVIDERS, type Settings, settingsInput } from '@adm/shared';
+import { agentInput, approveInput, modelInput, newProjectInput, newRunInput, newTaskInput, projectInput, PROVIDERS, type Run, type Settings, settingsInput, startInput, taskInput } from '@adm/shared';
 import fastifyStatic from '@fastify/static';
 import fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -10,6 +10,7 @@ import { Problem } from './problem.ts';
 import type { Projects } from './projects.ts';
 import { redact } from './redact.ts';
 import type { Runs } from './runs.ts';
+import type { Tasks } from './tasks.ts';
 
 const COOKIE = 'adm_session';
 const digest = (text: string) => createHash('sha256').update(text).digest();
@@ -26,7 +27,7 @@ export interface Options {
   origins: string[];
   webRoot?: string;
 }
-export async function createApp({ projects, runs, agents, keep }: { projects: Projects; runs: Runs; agents: Agents; keep: Keeper }, { key, hosts, origins, webRoot }: Options) {
+export async function createApp({ projects, runs, tasks, agents, keep }: { projects: Projects; runs: Runs; tasks: Tasks; agents: Agents; keep: Keeper }, { key, hosts, origins, webRoot }: Options) {
   const app = fastify({ bodyLimit: 300_000, forceCloseConnections: true });
   const signedIn = (request: FastifyRequest) => {
     const cookie = request.headers.cookie?.split(/;\s*/).find((part) => part.startsWith(`${COOKIE}=`));
@@ -65,13 +66,30 @@ export async function createApp({ projects, runs, agents, keep }: { projects: Pr
 
   app.get('/api/projects', () => projects.list());
   app.post('/api/projects', async (request, reply) => reply.code(201).send(await projects.add(newProjectInput.parse(request.body))));
-  app.get('/api/projects/:id', (request) => projects.view(projects.get(id(request))));
+  app.get('/api/projects/:id', (request) => projects.detail(projects.get(id(request))));
+  app.put('/api/projects/:id', async (request) => projects.detail(await projects.edit(id(request), projectInput.parse(request.body))));
+  app.get('/api/projects/:id/tasks', async (request) => tasks.list(id(request)));
   app.delete('/api/projects/:id', async (request, reply) => (projects.remove(id(request)), reply.code(204).send()));
 
   app.get('/api/runs', async (request) => runs.list(z.object({ projectId: z.string().max(60).optional() }).parse(request.query).projectId));
-  app.post('/api/runs', async (request, reply) => reply.code(201).send(runs.create(newRunInput.parse(request.body))));
+  app.post('/api/runs', async (request, reply) => reply.code(201).send(runs.ask(newRunInput.parse(request.body))));
   app.get('/api/runs/:id', async (request) => runs.get(id(request)));
   app.post('/api/runs/:id/cancel', (request) => runs.cancel(id(request)));
+
+  /** Tasks of every project that wait for the user. */
+  app.get('/api/tasks', async () => tasks.waiting());
+  app.post('/api/tasks', async (request, reply) => reply.code(201).send(tasks.create(newTaskInput.parse(request.body))));
+  app.get('/api/tasks/:id', (request) => tasks.view(id(request)));
+  app.put('/api/tasks/:id', async (request) => tasks.edit(id(request), taskInput.parse(request.body)));
+  app.get('/api/tasks/:id/diff', (request) => tasks.diff(id(request)));
+  app.post('/api/tasks/:id/brief', async (request) => {
+    const { provider: of, note } = startInput.pick({ provider: true, note: true }).parse(request.body);
+    return { text: await tasks.brief(id(request), of, note) };
+  });
+  app.post('/api/tasks/:id/start', async (request, reply) => reply.code(201).send(await tasks.start(id(request), startInput.parse(request.body))));
+  app.post('/api/tasks/:id/check', async (request, reply) => reply.code(201).send(await tasks.check(id(request))));
+  app.post('/api/tasks/:id/approve', async (request) => (await tasks.approve(id(request), approveInput.parse(request.body)), tasks.view(id(request))));
+  for (const deed of ['save', 'discard', 'update', 'review', 'abandon', 'reopen'] as const) app.post(`/api/tasks/:id/${deed}`, async (request) => (await tasks[deed](id(request)), tasks.view(id(request))));
 
   app.get('/api/agents', async () => agents.list());
   app.post('/api/agents/:provider/check', async (request) => {
@@ -108,21 +126,27 @@ export async function createApp({ projects, runs, agents, keep }: { projects: Pr
   }
   app.get('/api/stream', async (request, reply) => {
     stream(request, reply, (send) => {
-      const onRun = (run: unknown) => send('run', run);
+      const onRun = (run: Run) => send('run', { ...run, prompt: run.prompt.slice(0, 300), result: run.result && run.result.slice(0, 300) });
+      const onTask = (task: unknown) => send('task', task);
       runs.bus.on('run', onRun);
-      return () => runs.bus.off('run', onRun);
+      tasks.bus.on('task', onTask);
+      return () => (runs.bus.off('run', onRun), tasks.bus.off('task', onTask));
     });
   });
   app.get('/api/runs/:id/stream', async (request, reply) => {
     const of = id(request);
     runs.get(of);
-    // A browser that lost the connection says what it saw last.
-    const after = z.coerce.number().int().min(0).catch(0).parse(request.headers['last-event-id']);
+    // A browser that lost the connection says what it saw last; a page that comes back to it asks for the rest.
+    const from = z.coerce.number().int().min(0).catch(0);
+    const after = Math.max(from.parse(request.headers['last-event-id']), z.object({ after: from }).parse(request.query).after);
     stream(request, reply, (send) => {
       for (const item of runs.events(of, after)) send('item', item, item.seq);
-      send('run', runs.get(of));
+      let told = '';
+      // The prompt can be long, and changes once at most: it is not said again.
+      const tell = (run: Run) => (send('run', { ...run, prompt: run.prompt === told ? undefined : run.prompt }), void (told = run.prompt));
+      tell(runs.get(of));
       const onEvent = (runId: string, item: { seq: number }) => runId === of && send('item', item, item.seq);
-      const onRun = (run: { id: string }) => run.id === of && send('run', run);
+      const onRun = (run: Run) => run.id === of && tell(run);
       runs.bus.on('event', onEvent).on('run', onRun);
       return () => runs.bus.off('event', onEvent).off('run', onRun);
     });

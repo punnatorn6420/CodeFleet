@@ -48,6 +48,33 @@ test('Runs: checked input, then a result', async () => {
   assert.equal((await call('GET', `/api/runs/${made.json().id}`)).json().status, 'FINISHED');
   assert.equal((await call('GET', '/api/runs/none')).statusCode, 404);
 });
+test('Tasks: from the form to the approval', async () => {
+  const input = { projectId: w.project.id, title: 'Say hello', description: '@write hello.txt hi', provider: 'claude', model: 'fake' };
+  for (const wrong of [{ title: '' }, { title: 'two\nlines' }, { files: ['../outside'] }, { model: '--yolo' }, { priority: 'NOW' }, { projectId: 'none' }])
+    assert.ok([400, 404].includes((await call('POST', '/api/tasks', { ...input, ...wrong })).statusCode), JSON.stringify(wrong));
+  const { id, status, number } = (await call('POST', '/api/tasks', input)).json();
+  assert.deepEqual([status, number], ['BACKLOG', 1]);
+  const start = { provider: 'claude', model: 'fake' };
+  assert.match((await call('POST', `/api/tasks/${id}/brief`, start)).json().text, /# Task #1: Say hello/);
+  assert.equal((await call('POST', `/api/tasks/${id}/start`, start)).statusCode, 201);
+  await w.rested(id);
+  const task = (await call('GET', `/api/tasks/${id}`)).json();
+  assert.deepEqual([task.status, task.work.files.length, task.project.name], ['REVIEW', 1, w.project.name]);
+  assert.match((await call('GET', `/api/tasks/${id}/diff`)).json()[0].patch, /\+hi/);
+  assert.deepEqual((await call('GET', '/api/tasks')).json().map((entry: { id: string }) => entry.id), [id]);
+  assert.equal((await call('POST', `/api/tasks/${id}/approve`, { head: 'HEAD' })).statusCode, 400);
+  assert.equal((await call('POST', `/api/tasks/${id}/reopen`)).statusCode, 409);
+  assert.equal((await call('POST', `/api/tasks/${id}/approve`, { head: task.work.head })).json().status, 'COMPLETED');
+  assert.equal((await call('GET', `/api/projects/${w.project.id}/tasks`)).json()[0].status, 'COMPLETED');
+  assert.equal((await call('GET', '/api/tasks/none')).statusCode, 404);
+});
+test('Settings of a project', async () => {
+  const input = { name: 'Other name', description: '', baseBranch: 'main', setupCommand: 'npm ci', checkCommand: 'npm test', autoCheck: true };
+  assert.equal((await call('PUT', `/api/projects/${w.project.id}`, { ...input, checkCommand: 'one\r\ntwo' })).statusCode, 400);
+  assert.equal((await call('PUT', `/api/projects/${w.project.id}`, { ...input, baseBranch: '--force' })).statusCode, 400);
+  const { name, checkCommand, autoCheck, branches } = (await call('PUT', `/api/projects/${w.project.id}`, input)).json();
+  assert.deepEqual([name, checkCommand, autoCheck, branches], ['Other name', 'npm test', true, ['main']]);
+});
 test('Settings and models are kept', async () => {
   assert.equal((await call('PUT', '/api/settings', { maxConcurrent: 99, timeoutMinutes: 5 })).statusCode, 400);
   assert.deepEqual((await call('PUT', '/api/settings', { maxConcurrent: 2, timeoutMinutes: 5 })).json(), { maxConcurrent: 2, timeoutMinutes: 5 });

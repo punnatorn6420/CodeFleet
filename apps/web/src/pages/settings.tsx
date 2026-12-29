@@ -22,13 +22,13 @@ export function Settings() {
       {error && <Trouble>{error.message}</Trouble>}
       {data && (
         <form onSubmit={save} onChange={() => setSaid(undefined)} className="grid gap-4 rounded-lg border border-line bg-panel p-5">
-          <Label text="รันพร้อมกันได้กี่งาน (1–4) งานที่เกินจะรอคิว"><input name="maxConcurrent" type="number" min={1} max={4} required defaultValue={data.maxConcurrent} /></Label>
-          <Label text="หยุดงานที่รันนานเกินกี่นาที (1–120)"><input name="timeoutMinutes" type="number" min={1} max={120} required defaultValue={data.timeoutMinutes} /></Label>
+          <Label text="รันพร้อมกันได้กี่อย่าง (1–4) ที่เกินจะรอคิว"><input name="maxConcurrent" type="number" min={1} max={4} required defaultValue={data.maxConcurrent} /></Label>
+          <Label text="หยุดการรันที่นานเกินกี่นาที (1–120)"><input name="timeoutMinutes" type="number" min={1} max={120} required defaultValue={data.timeoutMinutes} /></Label>
           <div className="flex items-center gap-3"><Button look="main" type="submit">บันทึก</Button>{said?.ok && <span role="status" className="text-good">{said.text}</span>}</div>
           {said && !said.ok && <Trouble>{said.text}</Trouble>}
         </form>
       )}
-      <p className="text-soft">แอปไม่ส่ง API key ให้ agent จึงใช้ได้เฉพาะ subscription ที่ login ไว้ และไม่มีการแก้ไฟล์ commit หรือ push ในเวอร์ชันนี้</p>
+      <p className="text-soft">แอปไม่ส่ง API key ให้ agent จึงใช้ได้เฉพาะ subscription ที่ login ไว้ แอปไม่ push และไม่รวมงานเข้า branch ของคุณเอง</p>
     </div>
   );
 }

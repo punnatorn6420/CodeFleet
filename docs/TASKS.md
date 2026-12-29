@@ -11,11 +11,11 @@ Done means: types, lint and tests pass, tried on Windows, no invented data in th
 | P1-2 | Adapters and process control | P1-1 | run, cancel, time limit; nothing left running | done |
 | P1-3 | Agent status, quota, models | P1-2 | real values or "unknown", with the time of the check | done |
 | P1-4 | Projects, runs, live log, history | P1-2 | a read-only run on a real project leaves it unchanged | done |
-| P2-1 | Worktrees, status, diff viewer | P1-4 | uncommitted work of the owner is never touched | next |
-| P2-2 | Tasks, board, state machine | P1-4 | an invalid change of state is refused | planned |
-| P2-3 | Tests, review, approve or reject, retry | P2-1, P2-2 | merged into the integration branch after approval only | planned |
-| P2-4 | Continue interrupted work, manual handoff | P2-3 | another agent continues from the real files | planned |
-| P3-1 | Requirement to plan | P2-2 | the plan names files that exist; it can be edited and approved | planned |
+| P2-1 | Worktrees, status, diff viewer | P1-4 | uncommitted work of the owner is never touched | done |
+| P2-2 | Tasks, board, state machine | P1-4 | an invalid change of state is refused | done |
+| P2-3 | Tests, review, approve or reject, retry | P2-1, P2-2 | merged into the integration branch after approval only | done |
+| P2-4 | Continue interrupted work, manual handoff | P2-3 | another agent continues from the real files | done |
+| P3-1 | Requirement to plan | P2-2 | the plan names files that exist; it can be edited and approved | next |
 | P3-2 | Dependencies and scheduler | P2-3, P3-1 | circles are found, nothing runs twice | planned |
 | P3-3 | Rule-based model advice, token statistics | P1-3, P2-2 | gives its reason; the owner can choose otherwise | planned |
 | P4 | Cross-review, automatic fallback, overnight runs, reports, local models | stable MVP | to be split up | later |

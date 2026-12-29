@@ -9,7 +9,7 @@ export function Runs() {
     <div className="grid gap-5">
       <h1>การรัน</h1>
       {error && <Trouble>{error.message}</Trouble>}
-      {runs?.length ? <RunRows runs={runs} names={new Map(projects?.map(({ id, name }) => [id, name]))} /> : runs && <p className="text-soft">ยังไม่มีการรัน เลือกโปรเจกต์แล้วเขียนสิ่งที่อยากให้ agent ทำ</p>}
+      {runs?.length ? <RunRows runs={runs} names={new Map(projects?.map(({ id, name }) => [id, name]))} /> : runs && <p className="text-soft">ยังไม่มีการรัน เลือกโปรเจกต์แล้วสร้างงาน หรือถาม agent</p>}
     </div>
   );
 }

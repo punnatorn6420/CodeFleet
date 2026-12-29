@@ -39,7 +39,7 @@ function Agent({ agent, reload }: { agent: AgentView; reload: () => Promise<void
       <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1">
         <dt className="text-soft">แพ็กเกจ</dt><dd>{agent.plan ?? 'ไม่ทราบ'}</dd>
         <dt className="text-soft">เวอร์ชัน</dt><dd>{agent.version ?? 'ไม่ทราบ'}</dd>
-        <dt className="text-soft">โปรแกรม</dt><dd className="font-mono text-[12.5px] break-all">{agent.executable ?? 'ไม่พบ'}</dd>
+        <dt className="text-soft">โปรแกรม</dt><dd className="font-mono text-[12.5px] wrap-anywhere">{agent.executable ?? 'ไม่พบ'}</dd>
         <dt className="text-soft">ตรวจล่าสุด</dt><dd>{agent.checkedAt ? when(agent.checkedAt) : 'ยังไม่เคยตรวจ'}</dd>
       </dl>
       <div className="grid gap-2">

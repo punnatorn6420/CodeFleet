@@ -1,10 +1,36 @@
 import type { AgentEvent, QuotaWindow } from '@adm/shared';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { agentEnv, killTree } from '../processes.ts';
 import { findTool } from './find.ts';
-import { type AgentAdapter, cut, isoFrom, readJson, reasonOf, windowName } from './types.ts';
+import { type AgentAdapter, type AgentTask, cut, isoFrom, readJson, reasonOf, windowName } from './types.ts';
+
+const windows = process.platform === 'win32';
+/** The kind of sandbox that is set up on this computer. The settings of the user say so, and are asked with every check. */
+let sandbox: 'elevated' | 'unelevated' = 'unelevated';
+/** What every run is told, apart from its rights. It leaves nothing in the history of the user's own chats: the app has one. */
+const start = ({ model, effort }: AgentTask) => [
+  'exec', '--json', '--ephemeral', '-c', 'approval_policy="never"', '-m', model, ...(effort ? ['--effort', effort] : []),
+  // Commands that a rule of the user allows run outside the sandbox, and so do other tools from the settings. The ones in
+  // the folder count as well once the user trusts the repository, and an agent may have written them. All of it stays out.
+  '--ignore-user-config', '--ignore-rules', ...(windows ? ['-c', `windows.sandbox="${sandbox}"`] : []),
+  // On by default, and out of reach of the sandbox: what is connected to the ChatGPT account (mail, tickets, files), plugins
+  // and hooks. Other agents would use the plan where nobody sees it. A name that is unknown one day ends the run: good.
+  ...['apps', 'plugins', 'hooks', 'goals'].flatMap((feature) => ['--disable', feature]), '--no-subagents',
+  '--web-search', 'cached', // From the index of the provider, never from a page itself.
+  '-c', 'analytics.enabled=false', // The user may have said so in the settings that are left out.
+  // Commands run under another account there, and Git does not open the folder of somebody else.
+  '-c', 'shell_environment_policy.set={GIT_CONFIG_COUNT="1",GIT_CONFIG_KEY_0="safe.directory",GIT_CONFIG_VALUE_0="*"}',
+];
+/** Write inside the folder, no network. The temporary folder is open as well unless it is named. */
+const WRITE = ['-s', 'workspace-write', ...['exclude_tmpdir_env_var=true', 'exclude_slash_tmp=true', 'network_access=false'].flatMap((rule) => ['-c', `sandbox_workspace_write.${rule}`])];
+/** The same, with files that cannot be read. Only a sandbox with accounts of its own can do that. */
+const writeExcept = (secrets: string[]) => ['-c', 'default_permissions="task"', '-c', `permissions.task.filesystem={":root"="read",":workspace_roots"={"."="write",${secrets.map((path) => `${JSON.stringify(path)}="deny"`).join(',')}}}`];
+/** The search program that it tells its models to use lies beside it, but it does not look there when it is started from the editor's folder. */
+const env = (exe: string) => ({ PATH: [join(dirname(exe), 'codex-path'), process.env.PATH].join(delimiter) });
+const SHELL = windows ? 'PowerShell takes about 30 seconds to start here. Give every shell command the shell "cmd.exe": that takes one second. Give rg a path, as in `rg word .`: without one it finds nothing here.' : null;
 
 /** Asks the app server of the tool. None of these questions uses a model. */
 async function ask(exe: string, methods: string[]): Promise<{ userAgent: string; answers: Record<string, any> }> {
@@ -52,7 +78,8 @@ export const codex: AgentAdapter = {
   find: () => findTool({ variable: 'ADM_CODEX_PATH', names: ['codex.exe', 'codex'], extension: /^openai\.chatgpt-/, inside: ['bin', process.platform === 'win32' ? 'windows-x86_64' : 'linux-x86_64', process.platform === 'win32' ? 'codex.exe' : 'codex'] }),
 
   async probe(exe) {
-    const { userAgent, answers } = await ask(exe, ['account/read', 'account/rateLimits/read', 'model/list']);
+    const { userAgent, answers } = await ask(exe, ['account/read', 'account/rateLimits/read', 'model/list', 'config/read']);
+    sandbox = answers['config/read']?.config?.windows?.sandbox === 'elevated' ? 'elevated' : 'unelevated';
     const account = answers['account/read']?.account;
     const models: any[] = answers['model/list']?.data ?? [];
     return {
@@ -69,12 +96,18 @@ export const codex: AgentAdapter = {
     };
   },
 
-  readCommand: (exe, { model, effort, prompt }) => ({
+  readCommand: (exe, task) => ({
     exe,
-    args: ['exec', '--json', '-c', 'approval_policy="never"', '-s', 'read-only', '-m', model, ...(effort ? ['--effort', effort] : []), '-'],
-    // The sandbox stops changes, but not reading: that part is a request.
-    stdin: `${prompt}\n\n---\nRules of this run: only read, and only inside the current repository. Never open .env files, keys or other secrets.`,
+    args: [...start(task), '-s', 'read-only', '-'],
+    env: env(exe),
+    // The sandbox stops changes, but not reading: that part is a request. A rule against reading would stay on the files of
+    // the user after the run, and also hold for the Codex that they use themselves.
+    stdin: `${task.prompt}\n\n---\nRules of this run: only read, and only inside the current repository. Never open .env files, keys or other secrets.${SHELL ? ` ${SHELL}` : ''}`,
   }),
+  workCommand: (exe, task) => ({ exe, args: [...start(task), ...(task.secrets?.length && windows && sandbox === 'elevated' ? writeExcept(task.secrets) : WRITE), '-'], env: env(exe), stdin: task.prompt }),
+  hint: ['Change files with your file editing tool.', SHELL].filter(Boolean).join(' '),
+  wantsContents: true,
+  ownRules: 'AGENTS.md',
 
   parse(line) {
     const said = readJson(line);

@@ -55,11 +55,16 @@ test('Lines that are not understood give nothing', () => {
   for (const adapter of [claude, codex]) for (const line of ['', 'WARNING: hello', 'null', '[]', '{"type":"new_thing"}']) assert.deepEqual(adapter.parse(line), []);
 });
 test('Commands never carry the prompt or wide permissions as arguments', () => {
+  const task = { model: 'm', effort: 'low', prompt: '--dangerously-skip-permissions' };
   for (const adapter of [claude, codex]) {
-    const { args, stdin } = adapter.readCommand('x', { model: 'm', effort: 'low', prompt: '--dangerously-skip-permissions' });
-    assert.ok(!args.some((arg) => /dangerous|bypass|full-access|workspace-write/.test(arg)));
-    assert.ok(stdin.startsWith('--dangerously-skip-permissions'));
+    const [read, work] = [adapter.readCommand('x', task), adapter.workCommand('x', task)];
+    for (const { args, stdin } of [read, work]) {
+      assert.ok(!args.some((arg) => /dangerous|bypass|full-access/.test(arg)));
+      assert.ok(stdin.startsWith(task.prompt));
+    }
+    assert.ok(!read.args.some((arg) => /workspace-write|acceptEdits|Edit,Write/.test(arg)));
   }
+  assert.doesNotMatch(claude.readCommand('x', { ...task, prompt: '/init: what does it do?' }).stdin, /^\//);
 });
 test('Reasons of a failure', () => {
   assert.equal(reasonOf("You've hit your weekly limit"), 'USAGE_LIMIT');

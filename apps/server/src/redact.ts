@@ -9,6 +9,11 @@ const PATTERNS: [RegExp, string][] = [
   // NAME_SECRET=value and "apiKey": "value"
   [/((?:[\w-]*(?:secret|password|passwd|api[_-]?key|access[_-]?key|auth[_-]?token|access[_-]?token|private[_-]?key|connectionstring)[\w-]*)\\?["']?\s*[:=]\s*\\?["']?)([^\s"'\\,;]{6,})/gi, '$1[secret]'],
 ];
+/** Files that no agent may open, as patterns of a name. */
+export const SECRET_FILES = ['.env', '.env.*', '*.pem', '*.pfx', '*.key', 'appsettings*.json'];
+const secretName = new RegExp(`^(${SECRET_FILES.map((name) => name.replaceAll('.', '\\.').replaceAll('*', '.*')).join('|')})$`, 'i');
+export const isSecretFile = (path: string) => secretName.test(path.split(/[\\/]/).at(-1) ?? '');
+
 export const redact = (text: string) => PATTERNS.reduce((left, [pattern, into]) => left.replace(pattern, into), text);
 
 /** The same for every text inside a value. */

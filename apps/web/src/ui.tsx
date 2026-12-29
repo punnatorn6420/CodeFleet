@@ -1,4 +1,4 @@
-import { type Availability, type FailReason, PROVIDER_LABEL, type Provider, type QuotaWindow, type Run, type RunStatus } from '@adm/shared';
+import { type Availability, type FailReason, PROVIDER_LABEL, type Provider, type QuotaWindow, type Run, type RunStatus, type TaskStatus } from '@adm/shared';
 import { type ButtonHTMLAttributes, type ReactNode, useEffect, useState } from 'react';
 import { Link } from './router.tsx';
 
@@ -10,6 +10,14 @@ export const STATUS: Record<RunStatus, { label: string; tone: string }> = {
   CANCELLED: { label: 'ยกเลิก', tone: 'text-soft' },
   TIMED_OUT: { label: 'หมดเวลา', tone: 'text-warn' },
   INTERRUPTED: { label: 'ถูกขัดจังหวะ', tone: 'text-warn' },
+};
+export const TASK: Record<TaskStatus, { label: string; tone: string }> = {
+  BACKLOG: { label: 'รอทำ', tone: 'text-soft' },
+  RUNNING: { label: 'กำลังทำ', tone: 'text-codex' },
+  BLOCKED: { label: 'ติดอยู่', tone: 'text-bad' },
+  REVIEW: { label: 'รอตรวจ', tone: 'text-warn' },
+  COMPLETED: { label: 'เสร็จแล้ว', tone: 'text-good' },
+  CANCELLED: { label: 'ยกเลิกแล้ว', tone: 'text-soft' },
 };
 export const AVAILABILITY: Record<Availability, { label: string; tone: string }> = {
   AVAILABLE: { label: 'พร้อมใช้', tone: 'text-good' },
@@ -28,6 +36,8 @@ export const REASON: Record<FailReason, string> = {
   TEMPORARY: 'ปัญหาชั่วคราวของเครือข่ายหรือผู้ให้บริการ ลองรันอีกครั้ง',
   NO_RESULT: 'โปรแกรมจบโดยไม่ส่งผลลัพธ์',
   NOT_INSTALLED: 'เปิดโปรแกรมของ agent ไม่ได้',
+  NOT_READY: 'เตรียมงานก่อนรันไม่สำเร็จ',
+  CHECK: 'โค้ดชุดนี้ไม่ผ่านการตรวจ',
   OTHER: 'เกิดข้อผิดพลาด',
 };
 
@@ -54,15 +64,23 @@ export function Button({ look = 'plain', className = '', ...rest }: ButtonHTMLAt
   return <button type="button" className={`rounded-md border px-3.5 py-1.5 font-medium whitespace-nowrap transition-colors ${looks[look]} ${className}`} {...rest} />;
 }
 export const Mark = ({ provider }: { provider: Provider }) => <span aria-hidden className={`inline-block size-2.5 shrink-0 rounded-[3px] ${provider === 'claude' ? 'bg-claude' : 'bg-codex'}`} />;
-export const Status = ({ status }: { status: RunStatus }) => (
-  <span className={`inline-flex items-center gap-1.5 font-medium whitespace-nowrap ${STATUS[status].tone}`}>
-    <span aria-hidden className={`size-2 rounded-full bg-current ${status === 'RUNNING' ? 'live' : ''}`} />
-    {STATUS[status].label}
+const State = ({ label, tone, live }: { label: string; tone: string; live: boolean }) => (
+  <span className={`inline-flex items-center gap-1.5 font-medium whitespace-nowrap ${tone}`}>
+    <span aria-hidden className={`size-2 rounded-full bg-current ${live ? 'live' : ''}`} />
+    {label}
   </span>
 );
+export const Status = ({ status }: { status: RunStatus }) => <State {...STATUS[status]} live={status === 'RUNNING'} />;
+export const TaskState = ({ status }: { status: TaskStatus }) => <State {...TASK[status]} live={status === 'RUNNING'} />;
+/** Copies a text, and says so for a moment. */
+export function Copy({ text, children = 'คัดลอก' }: { text: string; children?: ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  return <Button onClick={() => void navigator.clipboard.writeText(text).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}>{copied ? 'คัดลอกแล้ว' : children}</Button>;
+}
 export const Trouble = ({ children }: { children: ReactNode }) => <p role="alert" className="rounded-md border border-bad/50 bg-bad/8 px-3 py-2 text-bad">{children}</p>;
+export const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div className="grid gap-0.5"><dt className="text-[13px] text-soft">{name}</dt><dd className="min-w-0 break-words">{children}</dd></div>;
 export const Label = ({ text, children }: { text: string; children: ReactNode }) => (
-  <label className="grid gap-1"><span className="text-[13px] text-soft">{text}</span>{children}</label>
+  <label className="grid content-start gap-1"><span className="text-[13px] text-soft">{text}</span>{children}</label>
 );
 
 const WINDOW = { five_hour: '5 ชม.', seven_day: 'สัปดาห์', other: 'อื่นๆ' };
@@ -81,6 +99,8 @@ export function Quota({ windows, tight }: { windows: QuotaWindow[]; tight?: bool
   );
 }
 
+/** What a run is about, in one line. */
+export const titleOf = ({ kind, prompt }: Run) => (kind === 'work' ? (/^# Task (#\d+: .*)/.exec(prompt)?.[1] ?? prompt) : kind === 'check' ? `ตรวจ: ${prompt}` : prompt);
 export function RunRows({ runs, names }: { runs: Run[]; names?: Map<string, string> }) {
   return (
     <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
@@ -88,10 +108,10 @@ export function RunRows({ runs, names }: { runs: Run[]; names?: Map<string, stri
         <li key={run.id}>
           <Link to={`/runs/${run.id}`} className="grid grid-cols-[7.5rem_minmax(0,1fr)] items-center gap-x-4 px-4 py-2.5 hover:bg-sunk md:grid-cols-[7.5rem_minmax(0,1fr)_auto]">
             <Status status={run.status} />
-            <span className="truncate">{run.prompt}</span>
+            <span className="truncate">{titleOf(run)}</span>
             <span className="col-start-2 flex items-center gap-2 text-[13px] text-soft md:col-start-3">
               {names && <span className="max-w-40 truncate">{names.get(run.projectId)}</span>}
-              <Mark provider={run.provider} /><span title={PROVIDER_LABEL[run.provider]}>{run.model}</span>
+              {run.provider && <><Mark provider={run.provider} /><span title={PROVIDER_LABEL[run.provider]}>{run.model}</span></>}
               <span className="tabular-nums"><Took run={run} /></span>
               <time dateTime={run.createdAt} className="tabular-nums">{when(run.createdAt)}</time>
             </span>

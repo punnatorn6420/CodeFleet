@@ -1,9 +1,10 @@
 import type { AgentEvent, QuotaWindow } from '@adm/shared';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { agentEnv } from '../processes.ts';
+import { agentEnv, type Command } from '../processes.ts';
+import { SECRET_FILES } from '../redact.ts';
 import { findTool } from './find.ts';
-import { type AgentAdapter, asText, cut, isoFrom, readJson, reasonOf } from './types.ts';
+import { type AgentAdapter, type AgentTask, asText, cut, isoFrom, readJson, reasonOf } from './types.ts';
 
 const exec = promisify(execFile);
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -13,8 +14,18 @@ const MODELS = [
   { model: 'sonnet', label: 'Sonnet', isDefault: true, note: null },
   { model: 'opus', label: 'Opus', isDefault: false, note: null },
 ];
-/** Files that no agent may open. */
-const SECRET_FILES = ['.env', '.env.*', '*.pem', '*.pfx', '*.key', 'appsettings*.json'].flatMap((name) => ['Read', 'Edit'].map((tool) => `${tool}(**/${name})`));
+const DENIED = SECRET_FILES.flatMap((name) => ['Read', 'Edit'].map((tool) => `${tool}(**/${name})`)).join(',');
+/** --restricted keeps the file tools inside the working directory and leaves out the user's own settings and hooks. No tool can run a command, and nothing is left in the history of the user's own chats. */
+const command = (exe: string, { model, effort, prompt }: AgentTask, tools: string, mode: string): Command => ({
+  exe,
+  args: [
+    '-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--restricted', '--strict-mcp-config',
+    '--tools', tools, '--disallowedTools', DENIED,
+    '--permission-mode', mode, '--permission-prompts', 'none',
+    '--model', model, ...(effort ? ['--effort', effort] : []),
+  ],
+  stdin: prompt.replace(/^\//, ' /'), // At the very start, "/login" is a command of the tool and not part of a question.
+});
 
 const detailOf = (input: Record<string, unknown> = {}) => String(input.file_path ?? input.pattern ?? input.path ?? input.command ?? JSON.stringify(input));
 
@@ -40,17 +51,11 @@ export const claude: AgentAdapter = {
     };
   },
 
-  readCommand: (exe, { model, effort, prompt }) => ({
-    exe,
-    // --restricted keeps the file tools inside the working directory and leaves out the user's own settings and hooks.
-    args: [
-      '-p', '--output-format', 'stream-json', '--verbose', '--restricted', '--strict-mcp-config',
-      '--tools', 'Read,Glob,Grep', '--disallowedTools', SECRET_FILES.join(','),
-      '--permission-mode', 'dontAsk', '--permission-prompts', 'none',
-      '--model', model, ...(effort ? ['--effort', effort] : []),
-    ],
-    stdin: prompt,
-  }),
+  readCommand: (exe, task) => command(exe, task, 'Read,Glob,Grep', 'dontAsk'),
+  workCommand: (exe, task) => command(exe, task, 'Read,Glob,Grep,Edit,Write', 'acceptEdits'),
+  hint: null,
+  wantsContents: false,
+  ownRules: null, // With --restricted it opens neither CLAUDE.md nor AGENTS.md unless it is told to.
 
   parse(line) {
     const said = readJson(line);

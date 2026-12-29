@@ -9,6 +9,7 @@ import { keeper, openDatabase } from './db.ts';
 import { createApp, readSettings } from './http.ts';
 import { createProjects } from './projects.ts';
 import { createRuns, type Runs } from './runs.ts';
+import { createTasks } from './tasks.ts';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const data = process.env.ADM_DATA_DIR ?? join(root, '.data');
@@ -27,9 +28,10 @@ const projects = createProjects(db);
 const adapters = { claude, codex };
 const agents = createAgents(keep, adapters, (provider) => runs.isBusy(provider));
 const runs: Runs = createRuns({ db, projects, agents, adapters, settings: () => readSettings(keep) });
+const tasks = createTasks({ db, projects, runs, agents, adapters });
 
 const names = (of: string | number) => [`127.0.0.1:${of}`, `localhost:${of}`];
-const app = await createApp({ projects, runs, agents, keep }, {
+const app = await createApp({ projects, runs, tasks, agents, keep }, {
   key, hosts: names(port), origins: [...names(port), ...(webPort ? names(webPort) : [])].map((host) => `http://${host}`), webRoot: join(root, 'apps/web/dist'),
 });
 // Listening first makes sure that no other server uses this database while old runs are cleaned up.
@@ -38,6 +40,7 @@ await app.listen({ port, host: '127.0.0.1' }).catch((error: NodeJS.ErrnoExceptio
   process.exit(1);
 });
 const interrupted = await runs.recover();
+await tasks.recover();
 if (interrupted) console.log(`${interrupted} unfinished run(s) of last time are marked as interrupted.`);
 console.log(`\n  AI Development Manager\n  http://127.0.0.1:${webPort ?? port}/auth?key=${key}\n`);
 for (const agent of agents.list()) void agents.refresh(agent.provider);
