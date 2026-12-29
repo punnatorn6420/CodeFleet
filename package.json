@@ -1,0 +1,27 @@
+{
+  "name": "ai-development-manager",
+  "private": true,
+  "description": "Local-first manager for AI coding agents across several repositories.",
+  "type": "module",
+  "packageManager": "pnpm@10.28.2",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "pnpm --filter @adm/web build",
+    "start": "node --disable-warning=ExperimentalWarning apps/server/src/main.ts",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "lint": "eslint .",
+    "test": "pnpm --filter @adm/server test",
+    "test:ui": "node --disable-warning=ExperimentalWarning --test apps/web/test/ui.test.ts",
+    "check": "pnpm typecheck && pnpm lint && pnpm test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "typescript": "5.9.3",
+    "typescript-eslint": "^8.79.0"
+  }
+}

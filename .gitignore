@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.data/
+.probe/
+*.local.md
+*.log
+.env*
+!.env.example

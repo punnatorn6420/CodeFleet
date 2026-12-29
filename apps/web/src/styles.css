@@ -1,0 +1,39 @@
+@import 'tailwindcss';
+
+@theme inline {
+  --color-ground: var(--ground);
+  --color-panel: var(--panel);
+  --color-sunk: var(--sunk);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-claude: var(--claude);
+  --color-codex: var(--codex);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', 'Leelawadee UI', 'Noto Sans Thai', sans-serif;
+  --font-mono: 'Cascadia Mono', 'Cascadia Code', Consolas, 'Leelawadee UI', monospace;
+}
+:root {
+  color-scheme: light;
+  --ground: #f2f5f6; --panel: #ffffff; --sunk: #e9eef0; --line: #d3dce0; --ink: #172026; --soft: #56646d;
+  --claude: #b4552d; --codex: #2b6cb0; --good: #217a4b; --warn: #8f6100; --bad: #b3312c;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ground: #11171b; --panel: #182026; --sunk: #0c1114; --line: #2b363d; --ink: #e3eaee; --soft: #93a2ac;
+  --claude: #e08a64; --codex: #74aee6; --good: #63c08d; --warn: #dcae52; --bad: #f0827b;
+}
+@layer base {
+  body { @apply bg-ground text-ink font-sans text-[14px] leading-6; }
+  button, select, summary { cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: 0.5; }
+  :focus-visible { outline: 2px solid var(--codex); outline-offset: 2px; }
+  h1 { @apply text-xl font-semibold leading-8; }
+  h2 { @apply text-[15px] font-semibold; }
+  input:not([type='checkbox']), select, textarea { @apply w-full rounded-md border border-line bg-panel px-3 py-1.5; }
+}
+@keyframes breathe { 50% { opacity: 0.35; } }
+.live { animation: breathe 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .live { animation: none; } }
